@@ -2,6 +2,17 @@ function pluralize(count, singular, plural = `${singular}s`) {
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
+const DEFAULT_SSH_PORT = 22;
+
+// Terminal-ready connect string for a saved server. Deliberately contains no
+// credentials: never read `server.auth` here, whatever its shape.
+export function buildSshCommand(server) {
+  const target = `${server.user}@${server.host}`;
+  return Number(server.port) === DEFAULT_SSH_PORT
+    ? `ssh ${target}`
+    : `ssh -p ${server.port} ${target}`;
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -41,7 +52,7 @@ function statusDot(summary) {
   }
 }
 
-function createServerCard({ server, summary, formatLastConnected, onPrimaryAction, onFocusServer, onDuplicate, onEdit, onDelete }) {
+function createServerCard({ server, summary, formatLastConnected, onPrimaryAction, onFocusServer, onCopySsh, onEdit, onDelete }) {
   const div = document.createElement("div");
   const hasLiveSessions = summary.liveCount > 0;
   const isActiveHost = summary.isActiveHost && hasLiveSessions;
@@ -92,7 +103,7 @@ function createServerCard({ server, summary, formatLastConnected, onPrimaryActio
     </div>
     <div class="card-toolbar server-card-toolbar">
       <div class="server-actions card-actions" role="group" aria-label="Manage ${safeDisplayName}">
-        <button class="server-action-btn duplicate-btn" data-id="${safeServerId}" title="Duplicate" aria-label="Duplicate ${safeDisplayName}">
+        <button class="server-action-btn copy-ssh-btn" data-id="${safeServerId}" title="Copy SSH command" aria-label="Copy SSH command for ${safeDisplayName}">
         <svg class="server-action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2M10 20h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"></path></svg>
       </button>
         <button class="server-action-btn edit-btn" data-id="${safeServerId}" title="Edit" aria-label="Edit ${safeDisplayName}">
@@ -117,7 +128,7 @@ function createServerCard({ server, summary, formatLastConnected, onPrimaryActio
   });
 
   div.querySelector(".connect-btn")?.addEventListener("click", () => onPrimaryAction(server.id));
-  div.querySelector(".duplicate-btn")?.addEventListener("click", () => onDuplicate(server.id));
+  div.querySelector(".copy-ssh-btn")?.addEventListener("click", () => onCopySsh(server.id));
   div.querySelector(".edit-btn")?.addEventListener("click", () => onEdit(server.id));
   div.querySelector(".delete-btn")?.addEventListener("click", () => onDelete(server.id));
 
@@ -133,7 +144,7 @@ export function renderServerList({
   formatLastConnected,
   onPrimaryAction,
   onFocusServer,
-  onDuplicate,
+  onCopySsh,
   onEdit,
   onDelete,
 }) {
@@ -188,7 +199,7 @@ export function renderServerList({
         formatLastConnected,
         onPrimaryAction,
         onFocusServer,
-        onDuplicate,
+        onCopySsh,
         onEdit,
         onDelete,
       }));
@@ -208,7 +219,7 @@ export function renderServerList({
         formatLastConnected,
         onPrimaryAction,
         onFocusServer,
-        onDuplicate,
+        onCopySsh,
         onEdit,
         onDelete,
       }));

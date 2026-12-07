@@ -4,7 +4,7 @@ import { initAutomationManager } from "./components/automation-manager.js";
 import { initHeaderMenu } from "./components/header-menu.js";
 import { createSessionManager } from "./components/session-manager.js";
 import { createTransferManager } from "./components/transfer-manager.js";
-import { renderServerList as renderServerCards } from "./components/server-list.js";
+import { buildSshCommand, renderServerList as renderServerCards } from "./components/server-list.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -394,7 +394,7 @@ function renderServerList() {
     formatLastConnected,
     onPrimaryAction: (serverId) => connectToServer(serverId),
     onFocusServer: (serverId) => sessionManager.focusMostRecentSessionForServer(serverId),
-    onDuplicate: duplicateServer,
+    onCopySsh: copySshCommand,
     onEdit: openEditModal,
     onDelete: deleteServer,
   });
@@ -613,6 +613,10 @@ async function deleteServer(id) {
   openDeleteModal({ kind: "server", id, label });
 }
 
+// Kept for the `duplicate_server` command still registered in src-tauri. The
+// card button that used to call it now copies the SSH command instead, so this
+// is intentionally unreachable from the UI until duplicate gets its own entry
+// point.
 async function duplicateServer(id) {
   try {
     await invoke("duplicate_server", { id });
@@ -622,6 +626,58 @@ async function duplicateServer(id) {
     console.error("Failed to duplicate server:", error);
     showAlert("Duplicate Failed", `Failed to duplicate server: ${error}`);
   }
+}
+
+// Copies text with no Tauri plugin: the async Clipboard API first, then the
+// legacy execCommand path for webviews that refuse it (WKWebView can). Returns
+// true only when the text actually reached the clipboard.
+async function writeClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (error) {
+    console.error("Clipboard API rejected the write, trying execCommand:", error);
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.readOnly = true;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+  textarea.style.left = "-9999px";
+  document.body.appendChild(textarea);
+
+  try {
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    return document.execCommand("copy");
+  } catch (error) {
+    console.error("Failed to copy SSH command:", error);
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
+
+// Copies a plain `ssh [user@]host [-p port]` line. Credentials are never part
+// of the string; `buildSshCommand` only ever reads user/host/port.
+async function copySshCommand(serverOrId) {
+  const server = typeof serverOrId === "string"
+    ? servers.find((item) => item.id === serverOrId)
+    : serverOrId;
+  if (!server) {
+    console.error("Copy requested for an unknown server:", serverOrId);
+    showToast("Could not copy: server not found", "error");
+    return;
+  }
+
+  const command = buildSshCommand(server);
+  if (await writeClipboard(command)) {
+    showToast(`Copied: ${command}`, "success");
+    return;
+  }
+  showAlert("Copy Failed", `Could not copy "${command}" to the clipboard.`);
 }
 
 let snippets = [];
@@ -1179,9 +1235,12 @@ function refreshSlideOverContent() {
                 sessionManager.focusMostRecentSessionForServer(serverId);
                 closeSlideOverPanel();
             },
-            onDuplicate: (serverId) => {
-                duplicateServer(serverId);
-                closeSlideOverPanel();
+            onCopySsh: async (serverId) => {
+                try {
+                    await copySshCommand(serverId);
+                } finally {
+                    closeSlideOverPanel();
+                }
             },
             onEdit: (serverId) => {
                 openEditModal(serverId);

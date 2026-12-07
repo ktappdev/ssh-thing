@@ -4,7 +4,8 @@
 repository. If you are picking the project up cold, this file tells you where
 things stand.
 
-Last updated: **2026-10-30**, at app version **1.1.38**, tag **v1.1.38**. The tip
+Last updated: **2026-12-07**, at app version **1.1.38**, tag **v1.1.38**, with
+one unreleased frontend change on top of the tag. The tip
 of `main` is the state of work; take its hash from `git log -1` instead of
 trusting a hash written here.
 
@@ -27,7 +28,9 @@ commands only, no snippet executed — which caught a seventh defect (argument
 errors exited 2 with an empty stdout, colliding with "ran and failed") and
 proved `stamp_app_version` works, since `version` went from `app_version: null`
 to `1.1.33` the moment the desktop app launched. **Six:** the beads issue tracker
-was removed from the repository. What has **not** happened: no snippet has been
+was removed from the repository. **Seven (unreleased):** the copy-looking button
+on each server card now copies an `ssh` command instead of duplicating the
+server. What has **not** happened: no snippet has been
 run through the CLI against a real server, and the installer has never
 downloaded a real release asset, because no published release carries CLI
 binaries yet.
@@ -45,11 +48,14 @@ binaries yet.
 
 ## Working tree state
 
-Branch `main`, clean and level with `origin/main`. `HEAD` is the `Release v1.1.38`
-commit and carries the exact `v1.1.38` tag; the list grows as work lands, so
+Branch `main`, clean and level with `origin/main` after the copy-SSH commit. The
+release tag `v1.1.38` points at `a0b2487`, the docs commit that follows the
+`Release v1.1.38` commit `c5b2198`; the list grows as work lands, so
 treat `git log` as the source of truth:
 
 ```text
+HEAD     Copy an ssh command from a server card   <- this commit, unreleased
+a0b2487  Record the v1.1.38 release in STATE-OF-WORK
 c5b2198  Release v1.1.38
 fe50e99  Give light mode a real light terminal
 f8833fe  Record the v1.1.37 release in STATE-OF-WORK
@@ -431,6 +437,55 @@ hand, not by the app updating itself. The replacement was still done from the
 published DMG, so the installed bundle is now byte-for-byte the released
 artifact — but if you installed it yourself, that is where it came from.
 
+## Copy SSH command from a server card (unreleased)
+
+The first toolbar button on every server card looked like a copy button (two
+overlapping squares) but called `duplicate_server` — it cloned the server *and*
+re-keyed its secret in the keychain under a new id. The operator saw no use for
+it and asked for it to copy a terminal-ready `ssh` line instead. It now does.
+
+| Piece | Where |
+|---|---|
+| `buildSshCommand(server)` — pure string builder, exported | `frontend/components/server-list.js` |
+| `writeClipboard(text)` — Clipboard API, `execCommand` fallback | `frontend/main.js` |
+| `copySshCommand(serverOrId)` — resolve, copy, toast | `frontend/main.js` |
+| Propagation through `renderServerList` / `refreshSlideOverContent` | `onCopySsh` prop, both call sites |
+
+Output shape, verified by running the module under node:
+
+```text
+port 22        ssh ken@example.com
+port 2222      ssh -p 2222 ken@example.com
+```
+
+- **No credential material is in the string.** `buildSshCommand` reads only
+  `user`, `host`, and `port`. It never touches `server.auth`, so a password or
+  private-key server produces the same plain line — a key-based server just
+  works because `ssh` finds the key itself.
+- **No new dependency.** `navigator.clipboard.writeText` first; on throw, a
+  detached offscreen textarea plus `document.execCommand("copy")`. The Tauri
+  clipboard plugin was rejected (new dep, new capability, Rust 1.94 floor) and
+  no `arboard` command was added, both disproportionate for one string.
+- **Duplicate is orphaned, not deleted.** `duplicateServer()` in `main.js` and
+  the `duplicate_server` command in `src-tauri/src/lib.rs` are intact but no
+  longer reachable from the UI; a comment says so. Adding an entry point for it
+  is a separate decision (see open decision D8).
+- The slide-over panel closes only after the copy resolves, so a failure alert
+  is not swallowed by a closing panel.
+
+**Verified:** `node --check` on both changed files, `buildSshCommand` through
+node ESM for default port, non-default port, and a string `port`; the
+`writeClipboard` branch logic exercised in node against a stubbed
+`document`/`navigator` (API success, API throw + `execCommand` true, API throw +
+`execCommand` false, API throw + `execCommand` throw — textarea removed in every
+path). `cargo fmt --all --check` green; no Rust touched.
+
+**Not verified:** the copy has never been clicked inside a real webview. If
+WKWebView refuses both paths the operator sees the `Copy Failed` alert and the
+fix is an `arboard`-backed `#[tauri::command]`. Treat the first manual click on
+a built app as the acceptance test. Both `.dmg`s were **not** rebuilt for this
+change — it is frontend-only and unreleased.
+
 ## Open decisions
 
 | # | Decision | Status |
@@ -442,6 +497,7 @@ artifact — but if you installed it yourself, that is where it came from.
 | **D5** | Destructive-snippet approval | **Decided for v1:** no per-snippet approval. The single `allow_external_automation` toggle is the gate. Revisit if it is ever turned on in practice. |
 | **D6** | R2 vs GitHub Releases | **Decided:** GitHub Releases, with published `.sha256` files. |
 | **D7** | Keep the Homebrew cask gated on the CLI build? | **Decided:** yes. `update-homebrew` still needs `[build, build-cli]`. A CLI build failure delays the cask but can never publish a partial release; the DMGs and the GitHub Release are unaffected. |
+| **D8** | Does server duplicate survive now that the card button copies? | **Open.** The `duplicate_server` command and `duplicateServer()` remain, unreachable from the UI, kept so the feature is not deleted by accident. Either give it a real entry point (card menu, or a copy of the "Add" flow seeded from an existing server) or delete the command and the JS together. Do not leave it orphaned across a release. |
 
 ## Action items (not decisions)
 
