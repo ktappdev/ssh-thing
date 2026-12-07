@@ -34,3 +34,4 @@ videos/
 *.sw?
 
 .pi/agent-sessions/
+.picode/
